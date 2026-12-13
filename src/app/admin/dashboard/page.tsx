@@ -71,8 +71,6 @@ export default function AdminDashboard() {
   const [recentReports, setRecentReports] = useState<Report[]>([])
   const [monthlyTrend, setMonthlyTrend] = useState<MonthlyData[]>([])
   
-  const supabase = createClient()
-
   useEffect(() => {
     // Check authentication
     const token = localStorage.getItem('admin_token')
@@ -80,7 +78,126 @@ export default function AdminDashboard() {
       router.push('/admin/login')
       return
     }
-    
+
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
+      console.error('Supabase environment variables are not configured.')
+      setIsLoading(false)
+      return
+    }
+
+    const supabase = createClient()
+
+    const fetchDashboardData = async () => {
+      try {
+        // Fetch all reports
+        const { data: reports, error } = await supabase
+          .from('reports')
+          .select('*')
+          .order('created_at', { ascending: false })
+
+        if (error) {
+          console.error('Error fetching reports:', error)
+          return
+        }
+
+        if (!reports) return
+
+        // Calculate date ranges
+        const today = new Date()
+        const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
+        const weekStart = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000)
+
+        // Calculate statistics
+        const totalReports = reports.length
+        const newReports = reports.filter(r => r.status === 'baru').length
+        const inProgressReports = reports.filter(r => r.status === 'diproses').length
+        const completedReports = reports.filter(r => r.status === 'selesai').length
+        const anonymousReports = reports.filter(r => r.is_anonymous).length
+        const highPriorityReports = reports.filter(r => r.priority === 'tinggi' || r.priority === 'darurat').length
+        
+        const todayReports = reports.filter(r => {
+          if (!r.created_at) return false
+          const reportDate = new Date(r.created_at)
+          return reportDate >= todayStart
+        }).length
+
+        const weekReports = reports.filter(r => {
+          if (!r.created_at) return false
+          const reportDate = new Date(r.created_at)
+          return reportDate >= weekStart
+        }).length
+
+        setStats({
+          totalReports,
+          newReports,
+          inProgressReports,
+          completedReports,
+          anonymousReports,
+          highPriorityReports,
+          todayReports,
+          weekReports
+        })
+
+        // Calculate category distribution
+        const categoryCount: { [key: string]: number } = {}
+        reports.forEach(report => {
+          categoryCount[report.violence_type] = (categoryCount[report.violence_type] || 0) + 1
+        })
+
+        const categoryArray = Object.entries(categoryCount).map(([category, count], index) => ({
+          category,
+          count,
+          percentage: totalReports > 0 ? Math.round((count / totalReports) * 100) : 0,
+          color: COLORS[index % COLORS.length]
+        })).sort((a, b) => b.count - a.count)
+
+        setCategoryData(categoryArray)
+
+        // Get recent reports (last 5)
+        setRecentReports(reports.slice(0, 5))
+
+        // Calculate monthly trend (last 6 months)
+        const monthlyCount: { [key: string]: { total: number, completed: number, pending: number } } = {}
+        const months = []
+        
+        for (let i = 5; i >= 0; i--) {
+          const date = new Date()
+          date.setMonth(date.getMonth() - i)
+          const monthKey = date.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
+          months.push(monthKey)
+          monthlyCount[monthKey] = { total: 0, completed: 0, pending: 0 }
+        }
+
+        reports.forEach(report => {
+          if (report.created_at) {
+            const date = new Date(report.created_at)
+            const monthKey = date.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
+            if (monthlyCount[monthKey]) {
+              monthlyCount[monthKey].total++
+              if (report.status === 'selesai') {
+                monthlyCount[monthKey].completed++
+              } else {
+                monthlyCount[monthKey].pending++
+              }
+            }
+          }
+        })
+
+        const trendData = months.map(month => ({
+          month,
+          count: monthlyCount[month].total,
+          completed: monthlyCount[month].completed,
+          pending: monthlyCount[month].pending
+        }))
+
+        setMonthlyTrend(trendData)
+      } catch (error) {
+        console.error('Error fetching dashboard data:', error)
+      } finally {
+        setIsLoading(false)
+      }
+    }
+
     fetchDashboardData()
     
     // Set up real-time subscription
@@ -98,118 +215,6 @@ export default function AdminDashboard() {
       subscription.unsubscribe()
     }
   }, [router])
-
-  const fetchDashboardData = async () => {
-    try {
-      // Fetch all reports
-      const { data: reports, error } = await supabase
-        .from('reports')
-        .select('*')
-        .order('created_at', { ascending: false })
-
-      if (error) {
-        console.error('Error fetching reports:', error)
-        return
-      }
-
-      if (!reports) return
-
-      // Calculate date ranges
-      const today = new Date()
-      const todayStart = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-      const weekStart = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000)
-
-      // Calculate statistics
-      const totalReports = reports.length
-      const newReports = reports.filter(r => r.status === 'baru').length
-      const inProgressReports = reports.filter(r => r.status === 'diproses').length
-      const completedReports = reports.filter(r => r.status === 'selesai').length
-      const anonymousReports = reports.filter(r => r.is_anonymous).length
-      const highPriorityReports = reports.filter(r => r.priority === 'tinggi' || r.priority === 'darurat').length
-      
-      const todayReports = reports.filter(r => {
-        if (!r.created_at) return false
-        const reportDate = new Date(r.created_at)
-        return reportDate >= todayStart
-      }).length
-
-      const weekReports = reports.filter(r => {
-        if (!r.created_at) return false
-        const reportDate = new Date(r.created_at)
-        return reportDate >= weekStart
-      }).length
-
-      setStats({
-        totalReports,
-        newReports,
-        inProgressReports,
-        completedReports,
-        anonymousReports,
-        highPriorityReports,
-        todayReports,
-        weekReports
-      })
-
-      // Calculate category distribution
-      const categoryCount: { [key: string]: number } = {}
-      reports.forEach(report => {
-        categoryCount[report.violence_type] = (categoryCount[report.violence_type] || 0) + 1
-      })
-
-      const categoryArray = Object.entries(categoryCount).map(([category, count], index) => ({
-        category,
-        count,
-        percentage: Math.round((count / totalReports) * 100),
-        color: COLORS[index % COLORS.length]
-      })).sort((a, b) => b.count - a.count)
-
-      setCategoryData(categoryArray)
-
-      // Get recent reports (last 5)
-      setRecentReports(reports.slice(0, 5))
-
-      // Calculate monthly trend (last 6 months)
-      const monthlyCount: { [key: string]: { total: number, completed: number, pending: number } } = {}
-      const months = []
-      
-      for (let i = 5; i >= 0; i--) {
-        const date = new Date()
-        date.setMonth(date.getMonth() - i)
-        const monthKey = date.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
-        months.push(monthKey)
-        monthlyCount[monthKey] = { total: 0, completed: 0, pending: 0 }
-      }
-
-      reports.forEach(report => {
-        if (report.created_at) {
-          const date = new Date(report.created_at)
-          const monthKey = date.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })
-          if (monthlyCount[monthKey]) {
-            monthlyCount[monthKey].total++
-            if (report.status === 'selesai') {
-              monthlyCount[monthKey].completed++
-            } else {
-              monthlyCount[monthKey].pending++
-            }
-          }
-        }
-      })
-
-      const trendData = months.map(month => ({
-        month,
-        count: monthlyCount[month].total,
-        completed: monthlyCount[month].completed,
-        pending: monthlyCount[month].pending
-      }))
-
-      setMonthlyTrend(trendData)
-      setIsLoading(false)
-
-    } catch (error) {
-      console.error('Error fetching dashboard data:', error)
-      setIsLoading(false)
-    }
-  }
 
   const getStatusBadge = (status: string) => {
     switch (status) {
@@ -347,7 +352,7 @@ export default function AdminDashboard() {
                     <div className="flex items-center mt-2">
                       <CheckCircle className="w-4 h-4 text-green-500 mr-1" />
                       <span className="text-sm text-green-600">
-                        {Math.round((stats.completedReports / stats.totalReports) * 100)}% selesai
+                        {stats.totalReports > 0 ? Math.round((stats.completedReports / stats.totalReports) * 100) : 0}% selesai
                       </span>
                     </div>
                   </div>
@@ -381,7 +386,7 @@ export default function AdminDashboard() {
                     <p className="text-sm font-medium text-gray-600 mb-1">Laporan Anonim</p>
                     <p className="text-2xl font-bold text-gray-900">{stats.anonymousReports}</p>
                     <p className="text-sm text-gray-500">
-                      {Math.round((stats.anonymousReports / stats.totalReports) * 100)}% dari total
+                      {stats.totalReports > 0 ? Math.round((stats.anonymousReports / stats.totalReports) * 100) : 0}% dari total
                     </p>
                   </div>
                   <Shield className="w-8 h-8 text-gray-400" />

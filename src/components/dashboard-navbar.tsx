@@ -13,7 +13,6 @@ import { UserCircle, Home } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 
 export default function DashboardNavbar() {
-  const supabase = createClient()
   const router = useRouter()
 
   return (
@@ -33,6 +32,7 @@ export default function DashboardNavbar() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem onClick={async () => {
+                const supabase = createClient()
                 await supabase.auth.signOut()
                 router.refresh()
               }}>

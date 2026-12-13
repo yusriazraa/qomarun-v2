@@ -6,7 +6,6 @@ import { createClient } from '../../supabase/client'
 import { useRouter } from 'next/navigation'
 
 export default function UserProfile() {
-    const supabase = createClient()
     const router = useRouter()
 
     return (
@@ -18,6 +17,7 @@ export default function UserProfile() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={async () => {
+                    const supabase = createClient()
                     await supabase.auth.signOut()
                     router.refresh()
                 }}>
